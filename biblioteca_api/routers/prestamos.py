@@ -1,30 +1,29 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query
-from sqlmodel import Session, select
+from fastapi import APIRouter, Depends, Query, status
+from sqlmodel import Session
 
 from biblioteca_api.database import get_session
 from biblioteca_api.models import Prestamo
-from biblioteca_api.routers.utils import obtener_o_404
 from biblioteca_api.schemas.prestamo import PrestamoCreate, PrestamoRead
-from biblioteca_api.services.prestamo_service import crear_prestamo, registrar_devolucion
+from biblioteca_api.services import prestamo_service
 
 router = APIRouter(prefix="/prestamos", tags=["Préstamos"])
 
 
-@router.post("", response_model=PrestamoRead, status_code=201)
+@router.post("", response_model=PrestamoRead, status_code=status.HTTP_201_CREATED)
 def crear(datos: PrestamoCreate, session: Session = Depends(get_session)) -> Prestamo:
-    return crear_prestamo(session, datos)
+    return prestamo_service.crear_prestamo(session, datos)
 
 
 @router.get("", response_model=list[PrestamoRead])
 def listar(session: Session = Depends(get_session)) -> list[Prestamo]:
-    return list(session.exec(select(Prestamo)).all())
+    return prestamo_service.listar_prestamos(session)
 
 
 @router.get("/{prestamo_id}", response_model=PrestamoRead)
 def obtener(prestamo_id: int, session: Session = Depends(get_session)) -> Prestamo:
-    return obtener_o_404(session, Prestamo, prestamo_id)
+    return prestamo_service.obtener_prestamo(session, prestamo_id)
 
 
 @router.post("/{prestamo_id}/devolucion", response_model=PrestamoRead)
@@ -33,5 +32,6 @@ def devolver(
     fecha_devolucion: date | None = Query(default=None),
     session: Session = Depends(get_session),
 ) -> Prestamo:
-    prestamo = obtener_o_404(session, Prestamo, prestamo_id)
-    return registrar_devolucion(session, prestamo, fecha_devolucion)
+    return prestamo_service.registrar_devolucion(
+        session, prestamo_id, fecha_devolucion
+    )

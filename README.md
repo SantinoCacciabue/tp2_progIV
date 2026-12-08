@@ -22,12 +22,19 @@ biblioteca_api/
 ├── database.py             # Motor, sesiones y creación de tablas
 ├── models/                 # Entidades y relaciones
 ├── schemas/                # Esquemas de entrada y salida
-├── routers/                # Endpoints REST
-└── services/               # Reglas de negocio de préstamos
+├── routers/                # Endpoints REST y dependencias HTTP
+├── services/               # Casos de uso y reglas de negocio
+└── repositories/           # Consultas y operaciones de persistencia
 tests/                      # Pruebas automatizadas
 main.py                     # Punto de entrada alternativo
 requirements.txt
 ```
+
+Los routers delegan los casos de uso a los servicios. Los servicios aplican las
+reglas de negocio y coordinan transacciones; los repositorios encapsulan el
+acceso a SQLModel. Los modelos representan las tablas y los schemas definen los
+datos de entrada y salida de la API. Los errores de servicio se convierten a
+respuestas HTTP en la aplicación.
 
 ## Instalación
 

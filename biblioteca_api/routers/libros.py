@@ -1,11 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from fastapi import APIRouter, Depends, Response, status
+from sqlmodel import Session
 
 from biblioteca_api.database import get_session
-from biblioteca_api.models import Autor, Libro, LibroAutor
-from biblioteca_api.routers.utils import guardar_con_conflicto, obtener_o_404
+from biblioteca_api.models import Libro
 from biblioteca_api.schemas.libro import LibroCreate, LibroRead, LibroUpdate
+from biblioteca_api.services import libro_service
 
 router = APIRouter(prefix="/libros", tags=["Libros"])
 
@@ -14,48 +13,29 @@ router = APIRouter(prefix="/libros", tags=["Libros"])
 def listar_libros(
     disponibles: bool = False, session: Session = Depends(get_session)
 ) -> list[Libro]:
-    consulta = select(Libro)
-    if disponibles:
-        consulta = consulta.where(Libro.stock > 0)
-    return list(session.exec(consulta).all())
+    return libro_service.listar_libros(session, disponibles)
 
 
 @router.get("/{libro_id}", response_model=LibroRead)
 def obtener_libro(libro_id: int, session: Session = Depends(get_session)) -> Libro:
-    return obtener_o_404(session, Libro, libro_id)
+    return libro_service.obtener_libro(session, libro_id)
 
 
 @router.post("", response_model=LibroRead, status_code=status.HTTP_201_CREATED)
 def crear_libro(datos: LibroCreate, session: Session = Depends(get_session)) -> Libro:
-    libro = Libro.model_validate(datos)
-    guardar_con_conflicto(session, libro)
-    session.refresh(libro)
-    return libro
+    return libro_service.crear_libro(session, datos)
 
 
 @router.put("/{libro_id}", response_model=LibroRead)
 def actualizar_libro(
     libro_id: int, datos: LibroUpdate, session: Session = Depends(get_session)
 ) -> Libro:
-    libro = obtener_o_404(session, Libro, libro_id)
-    libro.sqlmodel_update(datos.model_dump())
-    guardar_con_conflicto(session, libro)
-    session.refresh(libro)
-    return libro
+    return libro_service.actualizar_libro(session, libro_id, datos)
 
 
 @router.delete("/{libro_id}", status_code=status.HTTP_204_NO_CONTENT)
 def eliminar_libro(libro_id: int, session: Session = Depends(get_session)) -> Response:
-    libro = obtener_o_404(session, Libro, libro_id)
-    session.delete(libro)
-    try:
-        session.commit()
-    except IntegrityError as error:
-        session.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="No se puede eliminar un libro asociado a préstamos",
-        ) from error
+    libro_service.eliminar_libro(session, libro_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -63,11 +43,4 @@ def eliminar_libro(libro_id: int, session: Session = Depends(get_session)) -> Re
 def asociar_autor(
     libro_id: int, autor_id: int, session: Session = Depends(get_session)
 ) -> Libro:
-    libro = obtener_o_404(session, Libro, libro_id)
-    obtener_o_404(session, Autor, autor_id)
-    asociacion = session.get(LibroAutor, (libro_id, autor_id))
-    if asociacion is None:
-        session.add(LibroAutor(libro_id=libro_id, autor_id=autor_id))
-        session.commit()
-    session.refresh(libro)
-    return libro
+    return libro_service.asociar_autor(session, libro_id, autor_id)

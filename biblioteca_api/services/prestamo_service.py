@@ -1,12 +1,13 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
-from fastapi import HTTPException, status
-from sqlalchemy import func
-from sqlmodel import Session, select
+from sqlmodel import Session
 
-from biblioteca_api.models import Libro, Prestamo, Socio
+from biblioteca_api.models import Libro, Prestamo
+from biblioteca_api.repositories import LibroRepository, PrestamoRepository, SocioRepository
 from biblioteca_api.schemas.prestamo import PrestamoCreate
+from biblioteca_api.services.common import confirmar_transaccion, requerir_entidad
+from biblioteca_api.services.errors import ConflictError, ForbiddenError
 
 LIMITE_PRESTAMOS_ACTIVOS = 3
 PLAZO_PRESTAMO_DIAS = 14
@@ -14,29 +15,21 @@ MULTA_DIARIA = Decimal("100.00")
 
 
 def crear_prestamo(session: Session, datos: PrestamoCreate) -> Prestamo:
-    socio = session.get(Socio, datos.socio_id)
-    if socio is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Socio no encontrado")
+    socios = SocioRepository(session)
+    libros = LibroRepository(session)
+    prestamos = PrestamoRepository(session)
 
-    libro = session.get(Libro, datos.libro_id)
-    if libro is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Libro no encontrado")
+    socio = requerir_entidad(socios, datos.socio_id, "Socio")
+    libro = requerir_entidad(libros, datos.libro_id, "Libro")
     if not socio.activo:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="El socio está inactivo")
+        raise ForbiddenError("El socio está inactivo")
 
-    prestamos_activos = session.exec(
-        select(func.count(Prestamo.id)).where(
-            Prestamo.socio_id == datos.socio_id,
-            Prestamo.fecha_devolucion.is_(None),
-        )
-    ).one()
-    if prestamos_activos >= LIMITE_PRESTAMOS_ACTIVOS:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"El socio no puede tener más de {LIMITE_PRESTAMOS_ACTIVOS} préstamos activos",
+    if prestamos.contar_activos_del_socio(datos.socio_id) >= LIMITE_PRESTAMOS_ACTIVOS:
+        raise ConflictError(
+            f"El socio no puede tener más de {LIMITE_PRESTAMOS_ACTIVOS} préstamos activos"
         )
     if libro.stock <= 0:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No hay stock disponible")
+        raise ConflictError("No hay stock disponible")
 
     fecha_prestamo = datos.fecha_prestamo or date.today()
     prestamo = Prestamo(
@@ -46,30 +39,38 @@ def crear_prestamo(session: Session, datos: PrestamoCreate) -> Prestamo:
         fecha_vencimiento=fecha_prestamo + timedelta(days=PLAZO_PRESTAMO_DIAS),
     )
     libro.stock -= 1
-    session.add(prestamo)
-    session.add(libro)
-    session.commit()
+    prestamos.add(prestamo)
+    libros.add(libro)
+    confirmar_transaccion(session)
     session.refresh(prestamo)
     return prestamo
 
 
+def listar_prestamos(session: Session) -> list[Prestamo]:
+    return PrestamoRepository(session).list_all()
+
+
+def obtener_prestamo(session: Session, prestamo_id: int) -> Prestamo:
+    return requerir_entidad(PrestamoRepository(session), prestamo_id, "Prestamo")
+
+
 def registrar_devolucion(
-    session: Session, prestamo: Prestamo, fecha_devolucion: date | None = None
+    session: Session, prestamo_id: int, fecha_devolucion: date | None = None
 ) -> Prestamo:
+    prestamos = PrestamoRepository(session)
+    libros = LibroRepository(session)
+    prestamo = requerir_entidad(prestamos, prestamo_id, "Prestamo")
     if prestamo.fecha_devolucion is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="El préstamo ya fue devuelto")
+        raise ConflictError("El préstamo ya fue devuelto")
 
-    libro = session.get(Libro, prestamo.libro_id)
-    if libro is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Libro no encontrado")
-
+    libro: Libro = requerir_entidad(libros, prestamo.libro_id, "Libro")
     fecha = fecha_devolucion or date.today()
     dias_atraso = (fecha - prestamo.fecha_vencimiento).days
     prestamo.fecha_devolucion = fecha
     prestamo.multa = Decimal(max(0, dias_atraso)) * MULTA_DIARIA
     libro.stock += 1
-    session.add(prestamo)
-    session.add(libro)
-    session.commit()
+    prestamos.add(prestamo)
+    libros.add(libro)
+    confirmar_transaccion(session)
     session.refresh(prestamo)
     return prestamo
