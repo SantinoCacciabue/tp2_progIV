@@ -3,8 +3,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel
 
-from biblioteca_api import database
-from biblioteca_api.main import app
+from repository import database
+from main import app
 
 
 @pytest.fixture

@@ -17,24 +17,23 @@ API REST para administrar autores, libros, socios y préstamos de una biblioteca
 ## Estructura
 
 ```text
-biblioteca_api/
-├── main.py                 # Aplicación FastAPI
-├── database.py             # Motor, sesiones y creación de tablas
-├── models/                 # Entidades y relaciones
-├── schemas/                # Esquemas de entrada y salida
-├── routers/                # Endpoints REST y dependencias HTTP
-├── services/               # Casos de uso y reglas de negocio
-└── repositories/           # Consultas y operaciones de persistencia
+main.py                     # Aplicación FastAPI
+dependencies.py             # Inyección de sesiones, repositorios y servicios
+models/                     # Entidades SQLModel y relaciones
+repository/                 # Consultas, persistencia y base de datos
+services/                   # Casos de uso y reglas de negocio
+routers/                    # Endpoints REST
+│   └── model/              # Esquemas de entrada y salida de la API
 tests/                      # Pruebas automatizadas
-main.py                     # Punto de entrada alternativo
 requirements.txt
 ```
 
-Los routers delegan los casos de uso a los servicios. Los servicios aplican las
-reglas de negocio y coordinan transacciones; los repositorios encapsulan el
-acceso a SQLModel. Los modelos representan las tablas y los schemas definen los
-datos de entrada y salida de la API. Los errores de servicio se convierten a
-respuestas HTTP en la aplicación.
+Los routers reciben las peticiones HTTP y delegan los casos de uso a los
+servicios. Los servicios aplican las reglas de negocio y coordinan los
+repositorios, que encapsulan las consultas y operaciones de persistencia. Los
+modelos representan las tablas y `routers/model/` contiene los esquemas de
+entrada y salida. `dependencies.py` conecta las capas con la inyección de
+dependencias de FastAPI.
 
 ## Instalación
 
